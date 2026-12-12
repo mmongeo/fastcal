@@ -8,8 +8,12 @@ import android.util.SizeF
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
 import app.fastcal.data.Cal
 import app.fastcal.data.IcsExpander
@@ -107,7 +111,7 @@ class RenderTest {
     }
 
     @Test fun calendarScreen() {
-        compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, today, {}) } }
+        compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, app.fastcal.ui.Request(today), {}) } }
         compose.waitUntil(5000) { runCatching { compose.onNodeWithText("Dinner with Sam").assertExists() }.isSuccess }
         compose.waitForIdle()
         save(compose.activity.window.decorView, "app-calendar")
@@ -120,5 +124,39 @@ class RenderTest {
         compose.setContent { AppTheme { SetupScreen(repo) } }
         compose.waitForIdle()
         save(compose.activity.window.decorView, "app-setup")
+    }
+
+    @Test fun addEvent() {
+        var saved: app.fastcal.data.Draft? = null
+        var closed: LocalDate? = null
+        var fail = true
+        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(repo.state.value, today.plusDays(2), {
+            if (fail) throw java.io.IOException("offline")
+            saved = it
+        }) { closed = it } } }
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Title").performTextInput("Haircut")
+        compose.waitForIdle()
+        save(compose.activity.window.decorView, "app-new-event")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Not saved. offline").assertExists() // and the form is still there
+        fail = false
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals("Haircut", saved!!.title)
+        org.junit.Assert.assertEquals("2026-12-14T09:00", saved!!.start.toString())
+        org.junit.Assert.assertEquals("https://x/1", saved!!.calendarUrl)
+        org.junit.Assert.assertEquals(today.plusDays(2), closed)
+    }
+
+    @Test fun widgetPlusOpensTheForm() {
+        compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, app.fastcal.ui.Request(today.plusDays(30), create = true), {}) } }
+        compose.onNodeWithText("New event").assertExists()
+        compose.onAllNodesWithText("Jan 11, 2027")[0].assertExists()
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        compose.onNodeWithText("January 2027").assertExists()
+        compose.onNodeWithText("Monday, January 11, 2027").assertExists()
+        compose.onNodeWithContentDescription("Add event").performClick()
+        compose.onNodeWithText("New event").assertExists()
     }
 }

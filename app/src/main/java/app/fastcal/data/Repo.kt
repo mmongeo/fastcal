@@ -60,6 +60,15 @@ class Repo private constructor(private val context: Context) {
         MonthWidget.refreshAll(context)
     }
 
+    /** Saves a new event to the server, then syncs so it shows up. Throws [IOException] if it wasn't saved. */
+    suspend fun create(draft: Draft) = withContext(Dispatchers.IO) {
+        val email = state.value.email ?: throw AuthException()
+        val password = secrets.load() ?: throw AuthException()
+        CalDav(email, password).create(draft.calendarUrl, draft.uid, draft.toIcs(ZoneId.systemDefault()))
+        update { it.copy(lastUsedCalendar = draft.calendarUrl) }
+        sync()
+    }
+
     /** Returns false if the sync failed for a reason worth retrying. */
     suspend fun sync(): Boolean = withContext(Dispatchers.IO) {
         val ok = syncLock.withLock {
@@ -95,7 +104,7 @@ class Repo private constructor(private val context: Context) {
             // Saved one at a time so an interrupted sync keeps its progress.
             update { s ->
                 val prev = s.calendars.find { it.url == r.url }
-                val cal = Cal(r.url, r.name, r.color ?: prev?.color ?: DEFAULT_COLOR, prev?.visible ?: true, key)
+                val cal = Cal(r.url, r.name, r.color ?: prev?.color ?: DEFAULT_COLOR, prev?.visible ?: true, key, r.writable)
                 s.copy(calendars = if (prev == null) s.calendars + cal else s.calendars.map { if (it.url == r.url) cal else it })
             }
         }

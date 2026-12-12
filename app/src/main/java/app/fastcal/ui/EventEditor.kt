@@ -1,0 +1,244 @@
+package app.fastcal.ui
+
+import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import app.fastcal.R
+import app.fastcal.data.Draft
+import app.fastcal.data.State
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.UUID
+
+private enum class Picking { START_DATE, START_TIME, END_DATE, END_TIME }
+
+/** Form for a new event on [day]. [onClose] gets the day of the saved event, or null if cancelled. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EventEditor(state: State, day: LocalDate, onSave: suspend (Draft) -> Unit, onClose: (LocalDate?) -> Unit) {
+    // Adding to a hidden calendar would make the event seem to vanish.
+    val writable = state.calendars.filter { it.writable }
+    val calendars = writable.filter { it.visible }.ifEmpty { writable }
+
+    val uid = rememberSaveable { UUID.randomUUID().toString() }
+    var title by rememberSaveable { mutableStateOf("") }
+    var location by rememberSaveable { mutableStateOf("") }
+    var notes by rememberSaveable { mutableStateOf("") }
+    var allDay by rememberSaveable { mutableStateOf(false) }
+    var start by rememberSaveable { mutableStateOf(defaultStart(day, LocalDateTime.now())) }
+    var end by rememberSaveable { mutableStateOf(start.plusHours(1)) }
+    var calendarUrl by rememberSaveable {
+        mutableStateOf((calendars.find { it.url == state.lastUsedCalendar } ?: calendars.firstOrNull())?.url)
+    }
+    val calendar = calendars.find { it.url == calendarUrl } ?: calendars.firstOrNull()
+    var picking by remember { mutableStateOf<Picking?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val validTimes = if (allDay) end.toLocalDate() >= start.toLocalDate() else end >= start
+
+    fun moveStart(to: LocalDateTime) {
+        end = to.plus(Duration.between(start, end)) // keep the length
+        start = to
+    }
+    fun save() {
+        val target = calendar ?: return
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                onSave(Draft(uid, target.url, title.trim(), location.trim(), notes.trim(), allDay, start, end))
+                onClose(start.toLocalDate())
+            } catch (e: IOException) {
+                error = "Not saved. ${e.message}"
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    BackHandler { if (!saving) onClose(null) }
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text("New event") },
+            navigationIcon = {
+                IconButton({ onClose(null) }, enabled = !saving) { Icon(painterResource(R.drawable.ic_close), "Cancel") }
+            },
+            actions = {
+                Button(::save, Modifier.padding(end = 12.dp), enabled = !saving && validTimes && calendar != null && title.isNotBlank()) {
+                    if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Save")
+                }
+            },
+        )
+    }) { padding ->
+        Column(
+            Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            OutlinedTextField(
+                title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true,
+                keyboardOptions = sentences,
+            )
+            Row(
+                Modifier.fillMaxWidth().toggleable(allDay, role = Role.Switch) { allDay = it }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("All day", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Switch(allDay, null)
+            }
+            WhenRow("Starts", start, allDay, true, { picking = Picking.START_DATE }, { picking = Picking.START_TIME })
+            WhenRow("Ends", end, allDay, validTimes, { picking = Picking.END_DATE }, { picking = Picking.END_TIME })
+            if (!validTimes) Text("The event ends before it starts.", color = MaterialTheme.colorScheme.error)
+
+            if (calendar == null) {
+                Text("None of your calendars can be changed.", color = MaterialTheme.colorScheme.error)
+            } else {
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = "Choose calendar") { open = true }.padding(vertical = 12.dp),
+                        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(16.dp).background(Color(calendar.color), CircleShape))
+                        Text(calendar.name, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    DropdownMenu(open, { open = false }) {
+                        calendars.forEach { cal ->
+                            DropdownMenuItem(
+                                { Text(cal.name) }, { calendarUrl = cal.url; open = false },
+                                leadingIcon = { Box(Modifier.size(16.dp).background(Color(cal.color), CircleShape)) },
+                            )
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                location, { location = it }, Modifier.fillMaxWidth(), label = { Text("Location") }, singleLine = true,
+                keyboardOptions = sentences,
+            )
+            OutlinedTextField(
+                notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes") }, minLines = 3,
+                keyboardOptions = sentences,
+            )
+        }
+    }
+
+    when (picking) {
+        Picking.START_DATE -> PickDate(start.toLocalDate(), { picking = null }) { moveStart(it.atTime(start.toLocalTime())) }
+        Picking.END_DATE -> PickDate(end.toLocalDate(), { picking = null }) { end = it.atTime(end.toLocalTime()) }
+        Picking.START_TIME -> PickTime(start.toLocalTime(), { picking = null }) { moveStart(start.toLocalDate().atTime(it)) }
+        Picking.END_TIME -> PickTime(end.toLocalTime(), { picking = null }) { end = end.toLocalDate().atTime(it) }
+        null -> Unit
+    }
+}
+
+/** The next full hour for today, otherwise 9:00. */
+internal fun defaultStart(day: LocalDate, now: LocalDateTime): LocalDateTime =
+    if (day == now.toLocalDate() && now.hour < 23) day.atTime(now.hour + 1, 0) else day.atTime(9, 0)
+
+@Composable
+private fun WhenRow(label: String, at: LocalDateTime, allDay: Boolean, valid: Boolean, onDate: () -> Unit, onTime: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val color = if (valid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        TextButton(onDate) {
+            Text(at.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)), color = color)
+        }
+        if (!allDay) TextButton(onTime) { Text(at.format(timeFormat()), color = color) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickDate(initial: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+    // The picker works in UTC midnights.
+    val picker = rememberDatePickerState(initial.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
+    DatePickerDialog(
+        onDismiss,
+        confirmButton = {
+            TextButton({
+                picker.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate()) }
+                onDismiss()
+            }) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+    ) { DatePicker(picker) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickTime(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
+    val picker = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(LocalContext.current))
+    AlertDialog(
+        onDismiss,
+        confirmButton = {
+            TextButton({ onPick(LocalTime.of(picker.hour, picker.minute)); onDismiss() }) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+        text = { TimePicker(picker) },
+    )
+}

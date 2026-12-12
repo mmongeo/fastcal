@@ -20,9 +20,9 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 class AuthException : IOException("Fastmail rejected the email address or app password")
 
-data class RemoteCal(val url: String, val name: String, val color: Int?, val ctag: String?)
+data class RemoteCal(val url: String, val name: String, val color: Int?, val ctag: String?, val writable: Boolean)
 
-/** Minimal read-only CalDAV client. */
+/** Minimal CalDAV client: reads calendars and adds events. */
 class CalDav(email: String, password: String, private val base: HttpUrl = BuildConfig.CALDAV_URL.toHttpUrl()) {
     private val auth = Credentials.basic(email, password, Charsets.UTF_8)
 
@@ -31,7 +31,7 @@ class CalDav(email: String, password: String, private val base: HttpUrl = BuildC
         val home = propfindHref(principal, "<c:calendar-home-set/>", CALDAV, "calendar-home-set")
         val body = """<d:propfind xmlns:d="$DAV" xmlns:c="$CALDAV" xmlns:cs="$CS" xmlns:a="$APPLE"><d:prop>
             <d:resourcetype/><d:displayname/><a:calendar-color/><cs:getctag/><d:sync-token/>
-            <c:supported-calendar-component-set/></d:prop></d:propfind>"""
+            <c:supported-calendar-component-set/><d:current-user-privilege-set/></d:prop></d:propfind>"""
         return request("PROPFIND", home, "1", body).responses().mapNotNull { r ->
             if (r.first(DAV, "resourcetype")?.first(CALDAV, "calendar") == null) return@mapNotNull null
             val comps = r.first(CALDAV, "supported-calendar-component-set")?.all(CALDAV, "comp")
@@ -43,6 +43,10 @@ class CalDav(email: String, password: String, private val base: HttpUrl = BuildC
                 name = r.text(DAV, "displayname") ?: url.pathSegments.last { it.isNotEmpty() },
                 color = parseColor(r.text(APPLE, "calendar-color")),
                 ctag = r.text(CS, "getctag") ?: r.text(DAV, "sync-token"),
+                // Servers that don't say are given the benefit of the doubt; a refused save is reported then.
+                writable = r.first(DAV, "current-user-privilege-set")?.let { set ->
+                    WRITE_PRIVILEGES.any { set.first(DAV, it) != null } || set.all(DAV, "privilege").isEmpty()
+                } ?: true,
             )
         }
     }
@@ -57,6 +61,22 @@ class CalDav(email: String, password: String, private val base: HttpUrl = BuildC
             <c:time-range $range/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"""
         return request("REPORT", calendarUrl.toHttpUrl(), "1", body).responses()
             .mapNotNull { it.text(CALDAV, "calendar-data") }
+    }
+
+    /** Adds a new event. Safe to repeat: an event with the same [uid] is never overwritten or duplicated. */
+    fun create(calendarUrl: String, uid: String, ics: String) {
+        val url = resolve(base, calendarUrl).newBuilder().addPathSegment("").build().resolve("$uid.ics")!!
+        val req = Request.Builder().url(url).header("Authorization", auth).header("If-None-Match", "*")
+            .put(ics.toRequestBody(ICS)).build()
+        http.newCall(req).execute().use { resp ->
+            when {
+                resp.isSuccessful || resp.code == 412 -> Unit // 412: an earlier attempt already got through
+                resp.code == 401 -> throw AuthException()
+                resp.code == 403 -> throw IOException(
+                    "Fastmail didn't allow adding to this calendar. Check that your app password can change calendars.")
+                else -> throw IOException("Server error ${resp.code}")
+            }
+        }
     }
 
     private fun propfindHref(url: HttpUrl, prop: String, ns: String, name: String): HttpUrl {
@@ -102,6 +122,8 @@ class CalDav(email: String, password: String, private val base: HttpUrl = BuildC
         private const val CS = "http://calendarserver.org/ns/"
         private const val APPLE = "http://apple.com/ns/ical/"
         private val XML = "application/xml; charset=utf-8".toMediaType()
+        private val ICS = "text/calendar; charset=utf-8".toMediaType()
+        private val WRITE_PRIVILEGES = listOf("all", "write", "write-content", "bind")
         private val UTC_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
         private val http by lazy {
             OkHttpClient.Builder().followRedirects(false).callTimeout(90, TimeUnit.SECONDS)

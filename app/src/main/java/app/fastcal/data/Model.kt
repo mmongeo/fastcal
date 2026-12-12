@@ -15,6 +15,7 @@ data class Cal(
     val visible: Boolean = true,
     /** Server change tag and sync window of the cached events; null forces a refetch. */
     val syncKey: String? = null,
+    val writable: Boolean = true,
 )
 
 /** An event with its occurrences already expanded over the sync window. */
@@ -39,6 +40,8 @@ data class State(
     val lastSync: Long = 0,
     val error: String? = null,
     val authFailed: Boolean = false,
+    /** Where the last event was added; offered first next time. */
+    val lastUsedCalendar: String? = null,
 )
 
 /** One occurrence, resolved to the days it covers in the device's time zone. */

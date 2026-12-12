@@ -29,6 +29,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,20 +85,21 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarScreen(repo: Repo, state: State, requestedDay: LocalDate?, onDayShown: () -> Unit) {
+fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     var today by remember { mutableStateOf(LocalDate.now()) }
     val months = remember(today) { Window.months(today) }
     fun page(day: LocalDate) =
         ChronoUnit.MONTHS.between(months.start, YearMonth.from(day).coerceIn(months)).toInt()
 
-    var selected by rememberSaveable { mutableStateOf(requestedDay ?: today) }
+    var selected by rememberSaveable { mutableStateOf(request?.day ?: today) }
     val pager = rememberPagerState(page(selected)) { page(months.endInclusive.atDay(1)) + 1 }
     val shown = months.start.plusMonths(pager.currentPage.toLong())
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var showCalendars by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Occurrence?>(null) }
 
     fun sync() {
@@ -110,18 +112,33 @@ fun CalendarScreen(repo: Repo, state: State, requestedDay: LocalDate?, onDayShow
         if (System.currentTimeMillis() - repo.state.value.lastSync > 60_000) sync()
         onPauseOrDispose { }
     }
-    LaunchedEffect(requestedDay) {
-        requestedDay?.let { selected = it; pager.scrollToPage(page(it)); onDayShown() }
+    LaunchedEffect(request) {
+        request?.let {
+            selected = it.day
+            editing = it.create
+            // Launched separately: while the form is open the pager isn't laid out, and this waits for it.
+            scope.launch { pager.scrollToPage(page(it.day)) }
+            onRequestDone()
+        }
     }
     // Swiping to another month selects its first day (or today).
     LaunchedEffect(pager.settledPage) {
         val month = months.start.plusMonths(pager.settledPage.toLong())
-        if (YearMonth.from(selected) != month && requestedDay == null) {
+        if (YearMonth.from(selected) != month && request == null) {
             selected = if (month == YearMonth.from(today)) today else month.atDay(1)
         }
     }
 
-    Scaffold(topBar = {
+    if (editing) {
+        EventEditor(state, selected, onSave = { repo.create(it) }) { savedDay ->
+            editing = false
+            if (savedDay != null) { selected = savedDay; scope.launch { pager.scrollToPage(page(savedDay)) } }
+        }
+        return
+    }
+    Scaffold(floatingActionButton = {
+        FloatingActionButton({ editing = true }) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_event)) }
+    }, topBar = {
         TopAppBar(
             title = {
                 val pattern = if (shown.year == today.year) "LLLL" else "LLLL yyyy"
@@ -231,7 +248,7 @@ private fun DayEvents(repo: Repo, state: State, day: LocalDate, locale: Locale, 
     val loaded by occurrences(repo, state, day..day)
     val events = loaded ?: return
     LazyColumn(
-        contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp), // clear of the + button verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         item {
@@ -332,7 +349,7 @@ private fun CalendarList(state: State, onToggle: (String, Boolean) -> Unit) {
 }
 
 @Composable
-private fun timeFormat(): DateTimeFormatter {
+internal fun timeFormat(): DateTimeFormatter {
     val locale = LocalConfiguration.current.locales[0]
     val skeleton = if (DateFormat.is24HourFormat(LocalContext.current)) "Hm" else "hm"
     return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)

@@ -58,6 +58,9 @@ class MonthRenderer(private val context: Context, private val repo: Repo) {
         // On another month the title leads back to today; otherwise it opens the app.
         val current = month == YearMonth.from(today)
         setOnClickPendingIntent(R.id.title, if (current) openDay(today) else MonthWidget.stepIntent(context, id, 0))
+        val add = if (current) today else month.atDay(1)
+        setViewVisibility(R.id.add, if (state.email == null) View.GONE else View.VISIBLE)
+        setOnClickPendingIntent(R.id.add, openDay(add, "new"))
         val range = Window.months(today)
         step(id, R.id.prev, -1, month > range.start)
         step(id, R.id.next, 1, month < range.endInclusive)
@@ -151,10 +154,10 @@ class MonthRenderer(private val context: Context, private val repo: Repo) {
             .joinToString(", ")
     }
 
-    private fun openDay(day: LocalDate): PendingIntent = PendingIntent.getActivity(
+    private fun openDay(day: LocalDate, action: String = "day"): PendingIntent = PendingIntent.getActivity(
         context, 0,
         Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
-            .setData(Uri.parse("fastcal://day/$day"))
+            .setData(Uri.parse("fastcal://$action/$day"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )

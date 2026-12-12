@@ -1,7 +1,7 @@
 # FastCal
 
 An Android home screen widget that shows your Fastmail calendars as a month grid, styled after
-Google Calendar's month widget. Read-only. Needs Android 12 or newer.
+Google Calendar's month widget, with a small app to browse and add events. Needs Android 12 or newer.
 
 ## Set up
 
@@ -12,13 +12,14 @@ Google Calendar's month widget. Read-only. Needs Android 12 or newer.
    Then open FastCal, and sign in with your full Fastmail address and that app password.
 3. Long-press the home screen → Widgets → FastCal → Month.
 
-Tap a day to open it in the app, the arrows to change month, and the month name to come back to today.
+Tap + to add an event, a day to open it in the app, the arrows to change month, and the month name to come back to today.
 Choose which calendars appear under ⋮ → Calendars.
 
 ## How it works
 
-- `data/CalDav.kt`: read-only CalDAV client. The password is only sent to the Fastmail host.
+- `data/CalDav.kt`: CalDAV client: reads calendars and adds events. The password is only sent to the Fastmail host.
 - `data/IcsExpander.kt`: expands recurring events into occurrences.
+- `data/Draft.kt`: a new event and its iCalendar form.
 - `data/Repo.kt`: on-device cache (12 months back, 24 ahead) and the encrypted app password.
 - `data/SyncWorker.kt`: syncs about every 30 minutes; unchanged calendars are skipped.
 - `widget/WeekLayout.kt`: stacks events into lanes and works out "+N".

@@ -47,6 +47,21 @@ class CalDavTest {
         assertEquals(s.url("/dav/calendars/user/me@x.y/abc-1/").toString(), c.url)
     }
 
+    @Test fun repeatedSaveIsNotAnError() = MockWebServer().use { s ->
+        s.enqueue(MockResponse().setResponseCode(412))
+        CalDav("a", "b", s.url("/dav/")).create(s.url("/dav/cal/").toString(), "id-1", "x")
+        val r = s.takeRequest()
+        assertEquals("PUT /dav/cal/id-1.ics *", "${r.method} ${r.path} ${r.getHeader("If-None-Match")}")
+    }
+
+    @Test fun refusedSaveIsReported() = MockWebServer().use { s ->
+        s.enqueue(MockResponse().setResponseCode(403))
+        val e = assertThrows(IOException::class.java) {
+            CalDav("a", "b", s.url("/dav/")).create(s.url("/dav/cal/").toString(), "id-1", "x")
+        }
+        assert("didn't allow" in e.message!!)
+    }
+
     /** Runs against a real CalDAV server when RADICALE_URL is set. */
     @Test fun liveServer() {
         val url = System.getenv("RADICALE_URL")
@@ -58,5 +73,18 @@ class CalDavTest {
         val ics = dav.events(cal.url, days)
         assertEquals(1, ics.size) // the one outside the range is filtered by the server
         assert("SUMMARY:Standup" in ics[0])
+
+        assert(cal.writable)
+        val start = java.time.LocalDateTime.parse("2027-01-12T10:00")
+        val draft = app.fastcal.data.Draft("live-${System.nanoTime()}", cal.url, "Added; by, test", "", "a\nb", false, start, start.plusHours(1))
+        val zone = java.time.ZoneId.of("America/New_York")
+        repeat(2) { dav.create(cal.url, draft.uid, draft.toIcs(zone)) } // the second is a retry
+        val jan = LocalDate.parse("2027-01-12")..LocalDate.parse("2027-01-12")
+        val found = dav.events(cal.url, jan).filter { draft.uid in it }
+        assertEquals(1, found.size)
+        val event = app.fastcal.data.IcsExpander(jan, "me").expand(found[0]).single()
+        assertEquals("Added; by, test", event.title)
+        assertEquals("a\nb", event.description)
+        assertEquals("2027-01-12T15:00:00Z", java.time.Instant.ofEpochMilli(event.spans[0].start).toString())
     }
 }

@@ -65,6 +65,16 @@
             android:src="@drawable/ic_chevron_right"
             android:tint="@color/widget_text" />
 
+        <ImageView
+            android:id="@+id/add"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/add_event"
+            android:padding="8dp"
+            android:src="@drawable/ic_add"
+            android:tint="@color/widget_text" />
+
     </LinearLayout>
 
     <LinearLayout

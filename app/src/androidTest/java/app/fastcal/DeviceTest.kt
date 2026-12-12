@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.fastcal.data.Draft
 import app.fastcal.data.Repo
 import app.fastcal.ui.MainActivity
 import app.fastcal.widget.MonthWidget
@@ -31,6 +32,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.UUID
 
 /** End to end on a device, against the local server described in the README. */
 @RunWith(AndroidJUnit4::class)
@@ -54,6 +56,15 @@ class DeviceTest {
         assertEquals(listOf("Standup", "Standup"), mondays.map { it.title })
         // The password must round-trip through the keystore but never be stored in the clear.
         assertFalse("s3cret-pw" in File(context.dataDir, "shared_prefs/secrets.xml").readText())
+
+        // Add an event and read it back from the server.
+        val start = today.plusDays(40).atTime(10, 0)
+        val draft = Draft(UUID.randomUUID().toString(), state.calendars[0].url, "Added, here", "Room", "a\nb", false, start, start.plusHours(1))
+        runBlocking { repo.create(draft); repo.create(draft) } // the second is a retry
+        val added = repo.occurrences(start.toLocalDate()..start.toLocalDate()).single { it.event.uid == draft.uid }
+        assertEquals("Added, here", added.title)
+        assertEquals(start, added.start!!.toLocalDateTime())
+        assertEquals(start.plusHours(1), added.end!!.toLocalDateTime())
 
         inst.uiAutomation.adoptShellPermissionIdentity("android.permission.BIND_APPWIDGET")
         val manager = AppWidgetManager.getInstance(context)
@@ -110,6 +121,9 @@ class DeviceTest {
             val activity: Activity? = inst.waitForMonitorWithTimeout(monitor, 120_000)
             assertNotNull("tapping a day should open the app", activity)
             assertEquals("day", activity!!.intent.data?.host)
+
+            click(R.id.add)
+            await("+ should ask for a new event") { activity.intent.data?.host == "new" }
         } finally {
             inst.runOnMainSync { host.stopListening() }
             host.deleteAppWidgetId(id)

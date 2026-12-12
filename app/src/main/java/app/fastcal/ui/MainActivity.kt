@@ -19,14 +19,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
+/** A day to show, and whether to start adding an event on it. */
+data class Request(val day: LocalDate, val create: Boolean = false)
+
 class MainActivity : ComponentActivity() {
-    /** Day requested by a tap on the widget, until the screen has jumped to it. */
-    private val requestedDay = MutableStateFlow<LocalDate?>(null)
+    /** What a tap on the widget asked for, until the screen has acted on it. */
+    private val request = MutableStateFlow<Request?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) requestedDay.value = dayOf(intent)
+        if (savedInstanceState == null) request.value = requestOf(intent)
         SyncWorker.schedule(this)
         val repo = Repo.get(this)
         setContent {
@@ -34,8 +37,8 @@ class MainActivity : ComponentActivity() {
                 val state by repo.state.collectAsState()
                 if (state.email == null) SetupScreen(repo)
                 else {
-                    val day by requestedDay.collectAsState()
-                    CalendarScreen(repo, state, day, onDayShown = { requestedDay.value = null })
+                    val request by request.collectAsState()
+                    CalendarScreen(repo, state, request, onRequestDone = { this.request.value = null })
                 }
             }
         }
@@ -43,11 +46,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        requestedDay.value = dayOf(intent)
+        setIntent(intent)
+        request.value = requestOf(intent)
     }
 
-    private fun dayOf(intent: Intent): LocalDate? = try {
-        intent.data?.lastPathSegment?.let(LocalDate::parse)
+    private fun requestOf(intent: Intent): Request? = try {
+        intent.data?.let { uri -> uri.lastPathSegment?.let { Request(LocalDate.parse(it), uri.host == "new") } }
     } catch (_: DateTimeParseException) {
         null
     }
