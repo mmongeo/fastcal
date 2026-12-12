@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FastCal</string>
+    <string name="widget_name">Month</string>
+    <string name="widget_description">Your Fastmail calendar, a month at a time</string>
+    <string name="widget_setup">Connect Fastmail</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="sync_problem">Calendar is out of date. Open to fix.</string>
+    <string name="no_title">(No title)</string>
+</resources>
