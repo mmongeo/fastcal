@@ -41,6 +41,8 @@ Debug builds can use another CalDAV server: `-PcaldavUrl=http://127.0.0.1:5232/`
 `DeviceTest` signs in to such a server on an emulator (user `me`, a calendar named "Work" with a weekly
 Monday "Standup") and clicks through the real widget: `./gradlew connectedDebugAndroidTest -PcaldavUrl=...`
 
+The app looks for new releases once a day (`update/Updater.kt`) and can download and install them.
+
 ## Release
 
 Commit your changes, then run `./release.sh 1.1 "What changed"`. It runs the tests, raises the version,

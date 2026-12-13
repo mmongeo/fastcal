@@ -49,6 +49,8 @@ class RenderTest {
     private lateinit var repo: Repo
 
     @Before fun seed() {
+        // No update checks over the network from tests.
+        context.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis()).commit()
         Repo::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
         File(context.filesDir, "cache").mkdirs()
         val cals = listOf(
@@ -219,5 +221,40 @@ class RenderTest {
         compose.onNodeWithContentDescription("Add event or birthday").performClick()
         compose.onNodeWithText("Event").performClick()
         compose.onNodeWithText("New event").assertExists()
+    }
+
+    @Test fun updateFromBannerToInstaller() = okhttp3.mockwebserver.MockWebServer().use { server ->
+        context.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().clear().commit()
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(
+            """{"tag_name":"v99.0","html_url":"https://x/p","body":"- Something new","assets":[{"name":"FastCal.apk","size":3,"browser_download_url":"${server.url("/a")}"}]}"""))
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("apk"))
+        val updater = app.fastcal.update.Updater(context, server.url("/latest").toString())
+        val updates = app.fastcal.ui.UpdateState(updater, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main))
+        updates.checkQuietly()
+        compose.setContent { AppTheme { androidx.compose.foundation.layout.Column {
+            app.fastcal.ui.UpdateBanner(updates)
+            app.fastcal.ui.UpdateDialog(updates)
+        } } }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("FastCal 99.0 is available").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Update").performClick()
+        compose.onNodeWithText("- Something new").assertExists()
+        compose.onNodeWithText("Open in browser").assertExists()
+        compose.onAllNodesWithText("Update")[1].performClick()
+        val app = org.robolectric.Shadows.shadowOf(context as android.app.Application)
+        var intent: android.content.Intent? = null
+        val end = System.currentTimeMillis() + 10_000
+        while (intent?.type == null && System.currentTimeMillis() < end) {
+            compose.waitForIdle()
+            intent = app.nextStartedActivity ?: intent
+            Thread.sleep(50)
+        }
+        org.junit.Assert.assertEquals("application/vnd.android.package-archive", intent!!.type)
+        compose.waitUntil(5000) { !updates.dialog }
+    }
+
+    @Test fun menuHasUpdateCheck() {
+        compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, null, {}) } }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Check for updates").assertExists()
     }
 }

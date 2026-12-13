@@ -119,6 +119,7 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
     var dayOpen by rememberSaveable { mutableStateOf(request != null) }
     var adding by rememberSaveable { mutableStateOf<LocalDateTime?>(null) }
     var addBirthday by rememberSaveable { mutableStateOf(false) }
+    val updates = rememberUpdateState()
     var addMenu by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Repo.Edit?>(null) }
     var detail by remember { mutableStateOf<Occurrence?>(null) }
@@ -130,6 +131,7 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
     }
     LifecycleResumeEffect(Unit) {
         today = LocalDate.now()
+        updates.checkQuietly()
         if (System.currentTimeMillis() - repo.state.value.lastSync > 60_000) sync()
         onPauseOrDispose { }
     }
@@ -214,6 +216,7 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
                     )
                     DropdownMenuItem({ Text("Sync now") }, { menu = false; sync() })
                     DropdownMenuItem({ Text("Calendars") }, { menu = false; showCalendars = true })
+                    DropdownMenuItem({ Text("Check for updates") }, { menu = false; updates.checkNow() })
                     DropdownMenuItem({ Text("Sign out") }, { menu = false; scope.launch { repo.signOut() } })
                 }
             },
@@ -221,6 +224,7 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
+            UpdateBanner(updates)
             state.error?.let { ErrorBanner(it, state, onFix = { scope.launch { repo.signOut() } }) }
             HorizontalPager(
                 pager, if (dayOpen) Modifier else Modifier.weight(1f),
@@ -243,6 +247,7 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
         }
     }
 
+    UpdateDialog(updates)
     if (showCalendars) ModalBottomSheet({ showCalendars = false }) {
         CalendarList(state) { url, on -> scope.launch { repo.setVisible(url, on) } }
     }

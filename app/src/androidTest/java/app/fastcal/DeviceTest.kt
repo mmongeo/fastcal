@@ -169,4 +169,21 @@ class DeviceTest {
             inst.uiAutomation.dropShellPermissionIdentity()
         }
     }
+
+    /** Offers the installed app to itself as an update and waits for Android's installer to take it. */
+    @Test fun updateOpensTheInstaller() {
+        val file = File(context.cacheDir, "updates").apply { mkdirs() }.let { File(it, "FastCal-test.apk") }
+        File(context.packageCodePath).copyTo(file, overwrite = true)
+        app.fastcal.update.Updater(context).install(context, file)
+        val end = System.currentTimeMillis() + 180_000
+        while (inst.uiAutomation.rootInActiveWindow?.packageName?.contains("packageinstaller") != true) {
+            assertTrue("installer didn't open", System.currentTimeMillis() < end)
+            Thread.sleep(1000)
+        }
+        fun texts(n: android.view.accessibility.AccessibilityNodeInfo?): List<String> =
+            if (n == null) emptyList() else listOfNotNull(n.text?.toString()) + (0 until n.childCount).flatMap { texts(n.getChild(it)) }
+        Thread.sleep(20_000)
+        android.util.Log.i("FastCal", "INSTALLER SAYS " + texts(inst.uiAutomation.rootInActiveWindow))
+        inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+    }
 }
