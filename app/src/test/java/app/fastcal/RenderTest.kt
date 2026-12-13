@@ -49,6 +49,7 @@ class RenderTest {
     private lateinit var repo: Repo
 
     @Before fun seed() {
+        forgetFileProvider()
         // No update checks over the network from tests.
         context.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis()).commit()
         Repo::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)

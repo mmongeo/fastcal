@@ -14,12 +14,19 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.IOException
+
+/** FileProvider remembers its folders for the life of the process, but every test gets new ones. */
+internal fun forgetFileProvider() {
+    val cache = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+    (cache.get(null) as MutableMap<*, *>).clear()
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
@@ -30,6 +37,8 @@ class UpdaterTest {
     private fun release(s: MockWebServer, tag: String, size: Int = apk.size) = MockResponse().setBody(
         """{"tag_name":"$tag","html_url":"https://x/p","body":"- New","extra":1,
            "assets":[{"name":"other.txt","browser_download_url":"x"},{"name":"FastCal.apk","size":$size,"browser_download_url":"${s.url("/a.apk")}"}]}""")
+
+    @Before fun reset() = forgetFileProvider()
 
     @Test fun versions() {
         assertTrue(Updater.isNewer("1.10", "1.9") && Updater.isNewer("2.0", "1.9.9") && Updater.isNewer("1.4.1", "1.4"))
