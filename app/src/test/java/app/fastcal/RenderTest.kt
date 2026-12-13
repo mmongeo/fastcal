@@ -114,7 +114,7 @@ class RenderTest {
         compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, app.fastcal.ui.Request(today), {}) } }
         compose.waitUntil(5000) { runCatching { compose.onNodeWithText("Dinner with Sam").assertExists() }.isSuccess }
         compose.waitForIdle()
-        save(compose.activity.window.decorView, "app-calendar")
+        save(compose.activity.window.decorView, "app-day")
         compose.onNodeWithText("Dinner with Sam").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Personal").assertExists()
@@ -130,7 +130,7 @@ class RenderTest {
         var saved: app.fastcal.data.Draft? = null
         var closed: LocalDate? = null
         var fail = true
-        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(repo.state.value, today.plusDays(2), {
+        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(repo.state.value, app.fastcal.ui.newDraft(today.plusDays(2).atTime(9, 0)), null, {
             if (fail) throw java.io.IOException("offline")
             saved = it
         }) { closed = it } } }
@@ -158,5 +158,39 @@ class RenderTest {
         compose.onNodeWithText("Monday, January 11, 2027").assertExists()
         compose.onNodeWithContentDescription("Add event").performClick()
         compose.onNodeWithText("New event").assertExists()
+    }
+
+    @Test fun fullMonthThenBusyDay() {
+        compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, null, {}) } }
+        compose.waitForIdle()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Offsite").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        save(compose.activity.window.decorView, "app-month")
+        compose.onNodeWithContentDescription("December 10, 2026", substring = true).performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Planning").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        save(compose.activity.window.decorView, "app-busy-day")
+        compose.onNodeWithText("Planning").performClick()
+        compose.onNodeWithText("Organized", substring = true).assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "+night") fun darkMonth() {
+        compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, null, {}) } }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Offsite").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        save(compose.activity.window.decorView, "app-month-dark")
+    }
+
+    @Test fun editSeriesForm() {
+        val draft = app.fastcal.ui.newDraft(today.atTime(9, 0)).copy(
+            uid = "x", title = "Class", repeat = app.fastcal.data.Repeat(app.fastcal.data.Repeat.Kind.WEEKLY, today.plusDays(60)), reminders = listOf(10, 1440))
+        val edit = Repo.Edit(app.fastcal.data.Resource("h", ""), 0, app.fastcal.data.Scope.ALL, draft, ofSeries = true, hasGuests = true)
+        var saved: app.fastcal.data.Draft? = null
+        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(repo.state.value, draft, edit, { saved = it }) {} } }
+        compose.waitForIdle()
+        save(compose.activity.window.decorView, "app-edit")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(draft, saved) // nothing changes by itself
     }
 }

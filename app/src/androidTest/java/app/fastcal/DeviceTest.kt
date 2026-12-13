@@ -16,7 +16,10 @@ import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.fastcal.data.Draft
+import app.fastcal.data.Repeat
 import app.fastcal.data.Repo
+import app.fastcal.data.Scope
+import app.fastcal.reminders.Reminders
 import app.fastcal.ui.MainActivity
 import app.fastcal.widget.MonthWidget
 import kotlinx.coroutines.runBlocking
@@ -29,8 +32,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 
@@ -65,6 +70,40 @@ class DeviceTest {
         assertEquals("Added, here", added.title)
         assertEquals(start, added.start!!.toLocalDateTime())
         assertEquals(start.plusHours(1), added.end!!.toLocalDateTime())
+
+        // Change one occurrence of a repeating event, then delete the rest, then everything.
+        val series = draft.copy(uid = UUID.randomUUID().toString(), title = "Series", repeat = Repeat(Repeat.Kind.DAILY, start.toLocalDate().plusDays(4)))
+        fun shown() = repo.occurrences(start.toLocalDate()..start.toLocalDate().plusDays(9)).filter { it.event.uid == series.uid }
+        fun titles() = shown().map { "${it.firstDay.toEpochDay() - start.toLocalDate().toEpochDay()} ${it.title} ${it.start!!.hour}" }
+        runBlocking {
+            repo.create(series)
+            assertEquals(listOf("0 Series 10", "1 Series 10", "2 Series 10", "3 Series 10", "4 Series 10"), titles())
+            val edit = repo.open(shown()[1], Scope.THIS)
+            repo.save(edit, edit.draft.copy(title = "Changed", start = edit.draft.start.plusHours(2), end = edit.draft.end.plusHours(2)))
+            assertEquals(listOf("0 Series 10", "1 Changed 12", "2 Series 10", "3 Series 10", "4 Series 10"), titles())
+            repo.delete(shown()[3], Scope.FOLLOWING)
+            assertEquals(listOf("0 Series 10", "1 Changed 12", "2 Series 10"), titles())
+            repo.delete(shown()[0], Scope.THIS)
+            assertEquals(listOf("1 Changed 12", "2 Series 10"), titles())
+            repo.delete(shown()[0], Scope.ALL)
+            assertEquals(emptyList<String>(), titles())
+            repo.delete(added, Scope.ALL)
+        }
+
+        // A reminder really goes off.
+        Reminders.setEnabled(context, true)
+        val soon = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES).plusMinutes(4)
+        val alert = draft.copy(uid = UUID.randomUUID().toString(), title = "Alert", start = soon, end = soon.plusMinutes(30), reminders = listOf(2))
+        runBlocking { repo.create(alert) }
+        val notifications = context.getSystemService(android.app.NotificationManager::class.java)
+        val giveUp = System.currentTimeMillis() + 300_000
+        while (notifications.activeNotifications.none { it.notification.extras.getString("android.title") == "Alert" }) {
+            assertTrue("no reminder appeared", System.currentTimeMillis() < giveUp)
+            Thread.sleep(1000)
+        }
+        assertTrue("too early", LocalDateTime.now() >= soon.minusMinutes(2))
+        Reminders.setEnabled(context, false)
+        runBlocking { repo.delete(repo.occurrences(soon.toLocalDate()..soon.toLocalDate()).single { it.event.uid == alert.uid }, Scope.ALL) }
 
         inst.uiAutomation.adoptShellPermissionIdentity("android.permission.BIND_APPWIDGET")
         val manager = AppWidgetManager.getInstance(context)

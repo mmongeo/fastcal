@@ -27,6 +27,16 @@ data class Event(
     val description: String? = null,
     val allDay: Boolean,
     val spans: List<Span>,
+    /** Address of the entry on the server. */
+    val href: String = "",
+    val repeats: Boolean = false,
+    /** For an occurrence changed on its own: the start it had in the series. */
+    val originalStart: Long? = null,
+    /** Minutes before the start. */
+    val reminders: List<Int> = emptyList(),
+    val hasGuests: Boolean = false,
+    /** Set when someone else organizes the event. */
+    val organizer: String? = null,
 )
 
 /** All-day: epoch days, [end] exclusive. Timed: epoch milliseconds. */
@@ -49,6 +59,9 @@ data class Occurrence(
     val event: Event,
     val color: Int,
     val calendar: String,
+    val writable: Boolean,
+    /** Names this occurrence when changing it; see [IcsEditor]. */
+    val key: Long,
     val firstDay: LocalDate,
     val lastDay: LocalDate,
     val start: ZonedDateTime?,
@@ -56,6 +69,9 @@ data class Occurrence(
 ) {
     val title get() = event.title
     val allDay get() = event.allDay
+
+    /** The whole of [day] is taken up, so it belongs with the all-day events. */
+    fun fills(day: LocalDate) = allDay || (firstDay < day && lastDay > day)
 
     companion object {
         val order: Comparator<Occurrence> =
@@ -66,15 +82,16 @@ data class Occurrence(
                 .thenBy { it.title }
 
         fun of(event: Event, span: Span, cal: Cal, zone: ZoneId): Occurrence {
+            val key = event.originalStart ?: span.start
             if (event.allDay) return Occurrence(
-                event, cal.color, cal.name,
+                event, cal.color, cal.name, cal.writable, key,
                 LocalDate.ofEpochDay(span.start), LocalDate.ofEpochDay(maxOf(span.start, span.end - 1)), null, null,
             )
             val s = Instant.ofEpochMilli(span.start).atZone(zone)
             val e = Instant.ofEpochMilli(span.end).atZone(zone)
             // An event ending exactly at midnight doesn't occupy the next day.
             val last = if (span.end > span.start) e.minusNanos(1).toLocalDate() else s.toLocalDate()
-            return Occurrence(event, cal.color, cal.name, s.toLocalDate(), last, s, e)
+            return Occurrence(event, cal.color, cal.name, cal.writable, key, s.toLocalDate(), last, s, e)
         }
     }
 }

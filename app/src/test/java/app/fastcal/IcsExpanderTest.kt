@@ -161,4 +161,18 @@ class IcsExpanderTest {
             END:VEVENT""").single()
         assertEquals(31, e.spans.size)
     }
+
+    @Test fun allDayRepeatIncludesItsLastDay() {
+        for (zone in listOf("America/Chicago", "America/Los_Angeles", "UTC", "Pacific/Auckland"))
+            for (until in listOf("20261206", "20261206T000000Z")) {
+                val e = expand(zone, """
+                    BEGIN:VEVENT
+                    UID:a
+                    SUMMARY:Trip
+                    DTSTART;VALUE=DATE:20261203
+                    RRULE:FREQ=DAILY;UNTIL=$until
+                    END:VEVENT""").single()
+                assertEquals("$zone $until", listOf("2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"), days(e))
+            }
+    }
 }

@@ -22,7 +22,10 @@ class AuthException : IOException("Fastmail rejected the email address or app pa
 
 data class RemoteCal(val url: String, val name: String, val color: Int?, val ctag: String?, val writable: Boolean)
 
-/** Minimal CalDAV client: reads calendars and adds events. */
+/** An entry on the server: an event with all its exceptions. */
+data class Resource(val href: String, val ics: String, val etag: String? = null)
+
+/** Minimal CalDAV client. */
 class CalDav(email: String, password: String, private val base: HttpUrl = BuildConfig.CALDAV_URL.toHttpUrl()) {
     private val auth = Credentials.basic(email, password, Charsets.UTF_8)
 
@@ -51,29 +54,57 @@ class CalDav(email: String, password: String, private val base: HttpUrl = BuildC
         }
     }
 
-    /** Raw iCalendar text of every event resource that touches [days]. */
-    fun events(calendarUrl: String, days: ClosedRange<LocalDate>): List<String> {
+    /** Every event resource that touches [days]. */
+    fun events(calendarUrl: String, days: ClosedRange<LocalDate>): List<Resource> {
+        val calendar = calendarUrl.toHttpUrl()
         fun LocalDate.utc() = atStartOfDay().atOffset(ZoneOffset.UTC).format(UTC_STAMP)
         // One extra day on each side covers any time zone offset.
         val range = """start="${days.start.minusDays(1).utc()}" end="${days.endInclusive.plusDays(2).utc()}""""
         val body = """<c:calendar-query xmlns:d="$DAV" xmlns:c="$CALDAV"><d:prop><c:calendar-data/></d:prop>
             <c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">
             <c:time-range $range/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"""
-        return request("REPORT", calendarUrl.toHttpUrl(), "1", body).responses()
-            .mapNotNull { it.text(CALDAV, "calendar-data") }
+        return request("REPORT", calendar, "1", body).responses().mapNotNull { r ->
+            val ics = r.text(CALDAV, "calendar-data") ?: return@mapNotNull null
+            Resource(resolve(calendar, r.href() ?: return@mapNotNull null).toString(), ics)
+        }
     }
 
     /** Adds a new event. Safe to repeat: an event with the same [uid] is never overwritten or duplicated. */
     fun create(calendarUrl: String, uid: String, ics: String) {
         val url = resolve(base, calendarUrl).newBuilder().addPathSegment("").build().resolve("$uid.ics")!!
-        val req = Request.Builder().url(url).header("Authorization", auth).header("If-None-Match", "*")
-            .put(ics.toRequestBody(ICS)).build()
+        write(Request.Builder().url(url).header("If-None-Match", "*").put(ics.toRequestBody(ICS))) {
+            it == 412 // an earlier attempt already got through
+        }
+    }
+
+    fun get(href: String): Resource {
+        val req = Request.Builder().url(resolve(base, href)).header("Authorization", auth).build()
         http.newCall(req).execute().use { resp ->
+            if (resp.code == 401) throw AuthException()
+            if (resp.code == 404 || resp.code == 410) throw IOException("This event no longer exists.")
+            if (!resp.isSuccessful) throw IOException("Server error ${resp.code}")
+            return Resource(href, resp.body!!.string(), resp.header("ETag"))
+        }
+    }
+
+    /** Replaces [old] unless it has changed on the server since it was read. */
+    fun update(old: Resource, ics: String) =
+        write(Request.Builder().url(resolve(base, old.href)).ifUnchanged(old).put(ics.toRequestBody(ICS)))
+
+    fun delete(old: Resource) =
+        write(Request.Builder().url(resolve(base, old.href)).ifUnchanged(old).delete()) { it == 404 || it == 410 }
+
+    private fun Request.Builder.ifUnchanged(old: Resource) = apply { old.etag?.let { header("If-Match", it) } }
+
+    private fun write(request: Request.Builder, alreadyDone: (Int) -> Boolean = { false }) {
+        http.newCall(request.header("Authorization", auth).build()).execute().use { resp ->
             when {
-                resp.isSuccessful || resp.code == 412 -> Unit // 412: an earlier attempt already got through
+                resp.isSuccessful || alreadyDone(resp.code) -> Unit
                 resp.code == 401 -> throw AuthException()
                 resp.code == 403 -> throw IOException(
-                    "Fastmail didn't allow adding to this calendar. Check that your app password can change calendars.")
+                    "Fastmail didn't allow this change. Check that your app password can change calendars, " +
+                        "and that you organize the event if it has guests.")
+                resp.code == 412 -> throw IOException("This event was just changed somewhere else. Close it and try again.")
                 else -> throw IOException("Server error ${resp.code}")
             }
         }

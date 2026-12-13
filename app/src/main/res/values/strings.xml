@@ -8,5 +8,7 @@
     <string name="next_month">Next month</string>
     <string name="sync_problem">Calendar is out of date. Open to fix.</string>
     <string name="add_event">Add event</string>
+    <string name="reminders">Event reminders</string>
+    <string name="all_day">All day</string>
     <string name="no_title">(No title)</string>
 </resources>

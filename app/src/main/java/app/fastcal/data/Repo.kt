@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
 import android.util.Log
+import app.fastcal.reminders.Reminders
 import app.fastcal.widget.MonthWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,21 +53,60 @@ class Repo private constructor(private val context: Context) {
             update { State() }
             dir.listFiles()?.filter { it != stateFile }?.forEach { it.delete() }
         }
-        MonthWidget.refreshAll(context)
+        changed()
     }
 
     suspend fun setVisible(url: String, visible: Boolean) = withContext(Dispatchers.IO) {
         update { s -> s.copy(calendars = s.calendars.map { if (it.url == url) it.copy(visible = visible) else it }) }
-        MonthWidget.refreshAll(context)
+        changed()
     }
 
     /** Saves a new event to the server, then syncs so it shows up. Throws [IOException] if it wasn't saved. */
     suspend fun create(draft: Draft) = withContext(Dispatchers.IO) {
-        val email = state.value.email ?: throw AuthException()
-        val password = secrets.load() ?: throw AuthException()
-        CalDav(email, password).create(draft.calendarUrl, draft.uid, draft.toIcs(ZoneId.systemDefault()))
+        connect().create(draft.calendarUrl, draft.uid, editor().create(draft))
         update { it.copy(lastUsedCalendar = draft.calendarUrl) }
         sync()
+    }
+
+    /** An existing event being changed, as it was on the server when the form opened. */
+    class Edit(
+        val resource: Resource, val key: Long, val scope: Scope, val draft: Draft,
+        val ofSeries: Boolean, val hasGuests: Boolean,
+    )
+
+    suspend fun open(occurrence: Occurrence, scope: Scope): Edit = withContext(Dispatchers.IO) {
+        val resource = connect().get(occurrence.event.href)
+        val which = if (occurrence.event.repeats || occurrence.event.originalStart != null) scope else Scope.ALL
+        val draft = readable { editor().read(resource.ics, occurrence.key, which, "") }
+        Edit(resource, occurrence.key, which, draft, occurrence.event.repeats || occurrence.event.originalStart != null, occurrence.event.hasGuests)
+    }
+
+    suspend fun save(edit: Edit, draft: Draft) = withContext(Dispatchers.IO) {
+        if (draft == edit.draft) return@withContext
+        val ics = readable { editor().edit(edit.resource.ics, edit.key, edit.scope, edit.draft, draft) }
+        connect().update(edit.resource, ics)
+        sync()
+    }
+
+    suspend fun delete(occurrence: Occurrence, scope: Scope) = withContext(Dispatchers.IO) {
+        val dav = connect()
+        val resource = dav.get(occurrence.event.href)
+        val rest = readable { editor().delete(resource.ics, occurrence.key, scope) }
+        if (rest == null) dav.delete(resource) else dav.update(resource, rest)
+        sync()
+    }
+
+    private fun connect(): CalDav {
+        val email = state.value.email ?: throw AuthException()
+        return CalDav(email, secrets.load() ?: throw AuthException())
+    }
+
+    private fun editor() = IcsEditor(ZoneId.systemDefault())
+
+    private inline fun <T> readable(action: () -> T): T = try {
+        action()
+    } catch (e: RuntimeException) {
+        throw IOException("FastCal can't change this event. Use Fastmail instead.", e)
     }
 
     /** Returns false if the sync failed for a reason worth retrying. */
@@ -86,7 +126,7 @@ class Repo private constructor(private val context: Context) {
                 false
             }
         }
-        MonthWidget.refreshAll(context)
+        changed()
         ok
     }
 
@@ -97,7 +137,7 @@ class Repo private constructor(private val context: Context) {
         val expander = IcsExpander(days, email, zone)
         remote.forEach { r ->
             val old = state.value.calendars.find { it.url == r.url }
-            val key = r.ctag?.let { "$it|${days.start}|$zone" }
+            val key = r.ctag?.let { "$CACHE_VERSION|$it|${days.start}|$zone" }
             if (key == null || key != old?.syncKey || !eventsFile(r.url).exists()) {
                 write(eventsFile(r.url), dav.events(r.url, days).flatMap { expandOrSkip(expander, it) })
             }
@@ -115,8 +155,8 @@ class Repo private constructor(private val context: Context) {
     }
 
     /** One malformed event must not block the rest of the calendar. */
-    private fun expandOrSkip(expander: IcsExpander, ics: String): List<Event> = try {
-        expander.expand(ics)
+    private fun expandOrSkip(expander: IcsExpander, r: Resource): List<Event> = try {
+        expander.expand(r.ics, r.href)
     } catch (e: RuntimeException) {
         Log.w("FastCal", "Skipping an event that couldn't be read", e)
         emptyList()
@@ -131,6 +171,11 @@ class Repo private constructor(private val context: Context) {
                     .filter { it.firstDay <= days.endInclusive && it.lastDay >= days.start }
             }
         }.sortedWith(Occurrence.order)
+    }
+
+    private fun changed() {
+        MonthWidget.refreshAll(context)
+        Reminders.schedule(context)
     }
 
     @Synchronized
@@ -163,6 +208,8 @@ class Repo private constructor(private val context: Context) {
     }
 
     companion object {
+        /** Raise when [Event] or how it's computed changes, to fetch everything again. */
+        private const val CACHE_VERSION = 2
         private const val DEFAULT_COLOR = 0xFF3F51B5.toInt()
         @Volatile private var instance: Repo? = null
         fun get(context: Context): Repo = instance ?: synchronized(this) {

@@ -89,7 +89,7 @@ fun SetupScreen(repo: Repo) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Connect")
             }
             Text(
-                "Your password is stored encrypted on this device and only ever sent to Fastmail. FastCal can add events, but never changes or deletes existing ones.",
+                "Your password is stored encrypted on this device and only ever sent to Fastmail.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

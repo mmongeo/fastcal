@@ -72,19 +72,28 @@ class CalDavTest {
         assertEquals(0xFFD50000.toInt(), cal.color)
         val ics = dav.events(cal.url, days)
         assertEquals(1, ics.size) // the one outside the range is filtered by the server
-        assert("SUMMARY:Standup" in ics[0])
+        assert("SUMMARY:Standup" in ics[0].ics)
 
         assert(cal.writable)
         val start = java.time.LocalDateTime.parse("2027-01-12T10:00")
         val draft = app.fastcal.data.Draft("live-${System.nanoTime()}", cal.url, "Added; by, test", "", "a\nb", false, start, start.plusHours(1))
         val zone = java.time.ZoneId.of("America/New_York")
-        repeat(2) { dav.create(cal.url, draft.uid, draft.toIcs(zone)) } // the second is a retry
+        repeat(2) { dav.create(cal.url, draft.uid, app.fastcal.data.IcsEditor(zone).create(draft)) } // the second is a retry
         val jan = LocalDate.parse("2027-01-12")..LocalDate.parse("2027-01-12")
-        val found = dav.events(cal.url, jan).filter { draft.uid in it }
+        val found = dav.events(cal.url, jan).filter { draft.uid in it.ics }
         assertEquals(1, found.size)
-        val event = app.fastcal.data.IcsExpander(jan, "me").expand(found[0]).single()
+        val event = app.fastcal.data.IcsExpander(jan, "me").expand(found[0].ics).single()
         assertEquals("Added; by, test", event.title)
         assertEquals("a\nb", event.description)
+        val first = dav.get(found[0].href)
+        assert(first.etag != null)
+        dav.update(first, first.ics.replace("Added", "Changed"))
+        assert("Changed" in dav.get(first.href).ics)
+        // The copy read before that change is out of date and must not win.
+        assertThrows(IOException::class.java) { dav.update(first, first.ics) }
+        assertThrows(IOException::class.java) { dav.delete(first) }
+        dav.delete(dav.get(first.href))
+        assertThrows(IOException::class.java) { dav.get(first.href) }
         assertEquals("2027-01-12T15:00:00Z", java.time.Instant.ofEpochMilli(event.spans[0].start).toString())
     }
 }

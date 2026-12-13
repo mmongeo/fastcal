@@ -1,7 +1,7 @@
 # FastCal
 
 An Android home screen widget that shows your Fastmail calendars as a month grid, styled after
-Google Calendar's month widget, with a small app to browse and add events. Needs Android 12 or newer.
+Google Calendar's month widget, with an app to browse, add, edit and delete events. Needs Android 12 or newer.
 
 ## Set up
 
@@ -17,9 +17,12 @@ Choose which calendars appear under ⋮ → Calendars.
 
 ## How it works
 
-- `data/CalDav.kt`: CalDAV client: reads calendars and adds events. The password is only sent to the Fastmail host.
+- `data/CalDav.kt`: CalDAV client: reads and writes calendar entries. The password is only sent to the Fastmail host.
 - `data/IcsExpander.kt`: expands recurring events into occurrences.
-- `data/Draft.kt`: a new event and its iCalendar form.
+- `data/Draft.kt`, `data/IcsEditor.kt`: what the event form edits, and how changes are written back without
+  disturbing anything else in the entry.
+- `reminders/Reminders.kt`: optional notifications for event reminders.
+- `ui/DayTimeline.kt`: the selected day, hour by hour.
 - `data/Repo.kt`: on-device cache (12 months back, 24 ahead) and the encrypted app password.
 - `data/SyncWorker.kt`: syncs about every 30 minutes; unchanged calendars are skipped.
 - `widget/WeekLayout.kt`: stacks events into lanes and works out "+N".
