@@ -37,6 +37,8 @@ data class Event(
     val hasGuests: Boolean = false,
     /** Set when someone else organizes the event. */
     val organizer: String? = null,
+    /** For birthdays added with the year of birth. */
+    val birthYear: Int? = null,
 )
 
 /** All-day: epoch days, [end] exclusive. Timed: epoch milliseconds. */

@@ -30,6 +30,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import app.fastcal.R
+import app.fastcal.data.Birthday
 import app.fastcal.data.Draft
 import app.fastcal.data.Repeat
 import app.fastcal.data.Repo
@@ -72,7 +76,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.UUID
 
-private enum class Picking { START_DATE, START_TIME, END_DATE, END_TIME, UNTIL }
+private enum class Picking { START_DATE, START_TIME, END_DATE, END_TIME, UNTIL, BIRTHDAY }
+
+/** 9:00 on the day itself; see [reminderChoices]. */
+private const val ON_THE_DAY = -9 * 60
 
 /** An empty form for an hour from [at]. */
 internal fun newDraft(at: LocalDateTime) =
@@ -81,7 +88,10 @@ internal fun newDraft(at: LocalDateTime) =
 /** Form for a new event, or for changing one if [edit] is set. [onClose] gets the day saved, or null if cancelled. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EventEditor(state: State, initial: Draft, edit: Repo.Edit?, onSave: suspend (Draft) -> Unit, onClose: (LocalDate?) -> Unit) {
+fun EventEditor(
+    state: State, initial: Draft, edit: Repo.Edit?, startAsBirthday: Boolean = false,
+    onSave: suspend (Draft) -> Unit, onClose: (LocalDate?) -> Unit,
+) {
     // Adding to a hidden calendar would make the event seem to vanish.
     val writable = state.calendars.filter { it.writable }
     val calendars = writable.filter { it.visible }.ifEmpty { writable }
@@ -96,6 +106,12 @@ fun EventEditor(state: State, initial: Draft, edit: Repo.Edit?, onSave: suspend 
     var repeat by rememberSaveable { mutableStateOf(initial.repeat.kind) }
     var until by rememberSaveable { mutableStateOf(initial.repeat.until) }
     var reminders by rememberSaveable { mutableStateOf(initial.reminders) }
+    val today = remember { LocalDate.now() }
+    var birthday by rememberSaveable { mutableStateOf(startAsBirthday) }
+    var born by rememberSaveable { mutableStateOf(initial.start.toLocalDate()) }
+    var yearKnown by rememberSaveable { mutableStateOf(false) }
+    // Kept apart from the event's, as the choices differ.
+    var birthdayReminders by rememberSaveable { mutableStateOf(listOf(ON_THE_DAY)) }
     var calendarUrl by rememberSaveable {
         mutableStateOf((calendars.find { it.url == state.lastUsedCalendar } ?: calendars.firstOrNull())?.url)
     }
@@ -116,24 +132,28 @@ fun EventEditor(state: State, initial: Draft, edit: Repo.Edit?, onSave: suspend 
         start = to
     }
     fun save() {
-        val target = calendar ?: return
+        val target = calendar
+        if (target == null && edit == null) return
         saving = true
         error = null
         scope.launch {
             try {
-                val rule = when (repeat) {
-                    Repeat.Kind.NONE -> Repeat()
-                    Repeat.Kind.CUSTOM -> initial.repeat
-                    else -> Repeat(repeat, until)
-                }
-                onSave(
+                val draft = if (birthday) {
+                    Birthday.draft(uid, target!!.url, title.trim(), notes.trim(), born, yearKnown, birthdayReminders, today)
+                } else {
+                    val rule = when (repeat) {
+                        Repeat.Kind.NONE -> Repeat()
+                        Repeat.Kind.CUSTOM -> initial.repeat
+                        else -> Repeat(repeat, until)
+                    }
                     Draft(
-                        uid, if (edit == null) target.url else initial.calendarUrl, title.trim(), location.trim(),
+                        uid, if (edit == null) target!!.url else initial.calendarUrl, title.trim(), location.trim(),
                         notes.trim(), allDay, start, end, rule, reminders,
-                    ),
-                )
-                if (reminders.isNotEmpty() && remind.undecided) offerReminders = start.toLocalDate()
-                else onClose(start.toLocalDate())
+                    )
+                }
+                onSave(draft)
+                val show = if (birthday) Birthday.next(born, today) else start.toLocalDate()
+                if (draft.reminders.isNotEmpty() && remind.undecided) offerReminders = show else onClose(show)
             } catch (e: IOException) {
                 error = "Not saved. ${e.message}"
             } finally {
@@ -146,13 +166,13 @@ fun EventEditor(state: State, initial: Draft, edit: Repo.Edit?, onSave: suspend 
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                Text(when { edit == null -> "New event"; edit.scope == Scope.ALL && repeats -> "Edit series"; else -> "Edit event" })
+                Text(when { birthday -> "New birthday"; edit == null -> "New event"; edit.scope == Scope.ALL && repeats -> "Edit series"; else -> "Edit event" })
             },
             navigationIcon = {
                 IconButton({ onClose(null) }, enabled = !saving) { Icon(painterResource(R.drawable.ic_close), "Cancel") }
             },
             actions = {
-                Button(::save, Modifier.padding(end = 12.dp), enabled = !saving && validTimes && validUntil && (edit != null || calendar != null && title.isNotBlank())) {
+                Button(::save, Modifier.padding(end = 12.dp), enabled = !saving && (if (birthday) !yearKnown || born <= today else validTimes && validUntil) && (edit != null || calendar != null && title.isNotBlank())) {
                     if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Save")
                 }
             },
@@ -164,52 +184,52 @@ fun EventEditor(state: State, initial: Draft, edit: Repo.Edit?, onSave: suspend 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+            if (edit == null) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(R.string.event, R.string.birthday).forEachIndexed { i, label ->
+                    SegmentedButton(birthday == (i == 1), { birthday = i == 1 }, SegmentedButtonDefaults.itemShape(i, 2)) {
+                        Text(stringResource(label))
+                    }
+                }
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             OutlinedTextField(
-                title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true,
+                title, { title = it }, Modifier.fillMaxWidth(), label = { Text(if (birthday) "Name" else "Title") }, singleLine = true,
                 keyboardOptions = sentences,
             )
-            Row(
-                Modifier.fillMaxWidth().toggleable(allDay, role = Role.Switch) {
+            if (birthday) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Date", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TextButton({ picking = Picking.BIRTHDAY }) { Text(if (yearKnown) mediumDate(born) else dayAndMonth(born)) }
+                }
+                SwitchRow("Include birth year", yearKnown) { yearKnown = it }
+                if (yearKnown && born > today) Text("Choose the date of birth.", color = MaterialTheme.colorScheme.error)
+            } else {
+                SwitchRow("All day", allDay) {
                     allDay = it
                     reminders = emptyList() // the choices differ
-                }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("All day", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(allDay, null)
-            }
-            WhenRow("Starts", start, allDay, true, { picking = Picking.START_DATE }, { picking = Picking.START_TIME })
-            WhenRow("Ends", end, allDay, validTimes, { picking = Picking.END_DATE }, { picking = Picking.END_TIME })
-            if (!validTimes) Text("The event ends before it starts.", color = MaterialTheme.colorScheme.error)
-
-            // A single occurrence of a series can't repeat by itself.
-            if (edit == null || edit.scope == Scope.ALL || !edit.ofSeries) {
-                Choice("Repeat", repeatName(repeat), buildList {
-                    Repeat.Kind.entries.forEach { kind ->
-                        if (kind != Repeat.Kind.CUSTOM || initial.repeat.kind == kind) add(repeatName(kind) to { repeat = kind })
-                    }
-                })
-                if (repeats && repeat != Repeat.Kind.CUSTOM) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Until", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    if (until != null) TextButton({ until = null }) { Text("Never") }
-                    TextButton({ picking = Picking.UNTIL }) {
-                        Text(until?.let { mediumDate(it) } ?: "Forever", color = if (validUntil) Color.Unspecified else MaterialTheme.colorScheme.error)
-                    }
                 }
-                if (!validUntil) Text("It stops repeating before it starts.", color = MaterialTheme.colorScheme.error)
-            }
-            reminders.sorted().forEach { minutes ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Reminder", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(reminderName(minutes, allDay))
-                    IconButton({ reminders = reminders - minutes }) { Icon(painterResource(R.drawable.ic_close), "Remove reminder") }
+                WhenRow("Starts", start, allDay, true, { picking = Picking.START_DATE }, { picking = Picking.START_TIME })
+                WhenRow("Ends", end, allDay, validTimes, { picking = Picking.END_DATE }, { picking = Picking.END_TIME })
+                if (!validTimes) Text("The event ends before it starts.", color = MaterialTheme.colorScheme.error)
+                // A single occurrence of a series can't repeat by itself.
+                if (edit == null || edit.scope == Scope.ALL || !edit.ofSeries) {
+                    Choice("Repeat", repeatName(repeat), buildList {
+                        Repeat.Kind.entries.forEach { kind ->
+                            if (kind != Repeat.Kind.CUSTOM || initial.repeat.kind == kind) add(repeatName(kind) to { repeat = kind })
+                        }
+                    })
+                    if (repeats && repeat != Repeat.Kind.CUSTOM) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Until", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        if (until != null) TextButton({ until = null }) { Text("Never") }
+                        TextButton({ picking = Picking.UNTIL }) {
+                            Text(until?.let { mediumDate(it) } ?: "Forever", color = if (validUntil) Color.Unspecified else MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    if (!validUntil) Text("It stops repeating before it starts.", color = MaterialTheme.colorScheme.error)
                 }
             }
-            Choice(
-                if (reminders.isEmpty()) "Reminder" else "Another reminder", if (reminders.isEmpty()) "None" else "Add",
-                reminderChoices(allDay).filter { it !in reminders }.map { m -> reminderName(m, allDay) to { reminders = reminders + m } },
-            )
+            if (birthday) ReminderRows(birthdayReminders, true) { birthdayReminders = it }
+            else ReminderRows(reminders, allDay) { reminders = it }
             if (edit != null && edit.hasGuests) Text(
                 "This event has guests. Fastmail may email them about your changes, or refuse them if someone else organizes it.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -239,7 +259,7 @@ fun EventEditor(state: State, initial: Draft, edit: Repo.Edit?, onSave: suspend 
                     }
                 }
             }
-            OutlinedTextField(
+            if (!birthday) OutlinedTextField(
                 location, { location = it }, Modifier.fillMaxWidth(), label = { Text("Location") }, singleLine = true,
                 keyboardOptions = sentences,
             )
@@ -256,6 +276,7 @@ fun EventEditor(state: State, initial: Draft, edit: Repo.Edit?, onSave: suspend 
         Picking.START_TIME -> PickTime(start.toLocalTime(), { picking = null }) { moveStart(start.toLocalDate().atTime(it)) }
         Picking.END_TIME -> PickTime(end.toLocalTime(), { picking = null }) { end = end.toLocalDate().atTime(it) }
         Picking.UNTIL -> PickDate(until ?: start.toLocalDate().plusMonths(1), { picking = null }) { until = it }
+        Picking.BIRTHDAY -> PickDate(born, { picking = null }) { born = it }
         null -> Unit
     }
     offerReminders?.let { day ->
@@ -268,6 +289,38 @@ fun EventEditor(state: State, initial: Draft, edit: Repo.Edit?, onSave: suspend 
             dismissButton = { TextButton({ remind.toggle(false) { onClose(day) } }) { Text("No thanks") } },
         )
     }
+}
+
+@Composable
+private fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(on, null)
+    }
+}
+
+@Composable
+private fun ReminderRows(reminders: List<Int>, allDay: Boolean, onChange: (List<Int>) -> Unit) {
+    reminders.sorted().forEach { minutes ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Reminder", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(reminderName(minutes, allDay))
+            IconButton({ onChange(reminders - minutes) }) { Icon(painterResource(R.drawable.ic_close), "Remove reminder") }
+        }
+    }
+    Choice(
+        if (reminders.isEmpty()) "Reminder" else "Another reminder", if (reminders.isEmpty()) "None" else "Add",
+        reminderChoices(allDay).filter { it !in reminders }.map { m -> reminderName(m, allDay) to { onChange(reminders + m) } },
+    )
+}
+
+@Composable
+private fun dayAndMonth(day: LocalDate): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return day.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMMd"), locale))
 }
 
 /** A row showing the current value; tapping it lists the alternatives. */

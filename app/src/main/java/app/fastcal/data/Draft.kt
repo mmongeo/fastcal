@@ -19,6 +19,9 @@ data class Draft(
     val repeat: Repeat = Repeat(),
     /** Minutes before the start; for all-day events, before midnight at the start of the first day. */
     val reminders: List<Int> = emptyList(),
+    /** Only used when creating. */
+    val birthday: Boolean = false,
+    val birthYear: Int? = null,
 )
 
 /** How an event repeats. Rules the form can't express are [Kind.CUSTOM] and kept as they are in [rule]. */

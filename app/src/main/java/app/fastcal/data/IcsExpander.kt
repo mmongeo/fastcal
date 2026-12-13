@@ -61,6 +61,7 @@ class IcsExpander(
             originalStart = originalStart,
             reminders = e.alarms.mapNotNull(::minutesBefore).distinct(),
             hasGuests = e.attendees.isNotEmpty(),
+            birthYear = e.getExperimentalProperty(IcsEditor.BIRTH_YEAR)?.value?.trim()?.toIntOrNull(),
             organizer = organizer?.takeIf { e.attendees.isNotEmpty() && !it.equals(email, ignoreCase = true) },
         )
     }

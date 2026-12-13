@@ -215,4 +215,35 @@ class IcsEditorTest {
         assertEquals(listOf("2026-12-10T11:00-12:00 G"), show(edit(lone, key("2026-12-10T10:00"), Scope.THIS) { it.copy(title = "G") }))
         assertNull(editor.delete(lone, key("2026-12-10T10:00"), Scope.THIS))
     }
+
+    @Test fun birthdays() {
+        val today = LocalDate.parse("2026-12-13")
+        fun add(date: String, known: Boolean) = editor.create(
+            app.fastcal.data.Birthday.draft("b", "", "Ana", "", LocalDate.parse(date), known, listOf(-540), today))
+        val years = LocalDate.parse("2026-01-01")..LocalDate.parse("2028-12-31")
+        fun dates(ics: String) = expand(ics, years).single().spans.map { LocalDate.ofEpochDay(it.start).toString() }
+
+        val known = add("1990-05-04", true)
+        assertEquals(listOf("2026-05-04", "2027-05-04", "2028-05-04"), dates(known))
+        val e = expand(known, years).single()
+        assertEquals("Ana's birthday", e.title)
+        assertEquals(1990, e.birthYear)
+        assertEquals(listOf(-540), e.reminders)
+
+        val unknown = add("2027-05-04", false)
+        assertEquals(listOf("2026-05-04", "2027-05-04", "2028-05-04"), dates(unknown))
+        assertNull(expand(unknown, years).single().birthYear)
+
+        // Leap day: the 28th in other years.
+        assertEquals(listOf("2026-02-28", "2027-02-28", "2028-02-29"), dates(add("1992-02-29", true)))
+
+        // Correcting the date keeps the age right.
+        val fixed = edit(known, LocalDate.parse("2026-05-04").toEpochDay(), Scope.ALL) {
+            assertEquals(Repeat.Kind.YEARLY, it.repeat.kind)
+            it.copy(start = it.start.withYear(1991), end = it.end.withYear(1991))
+        }
+        assertEquals(1991, expand(fixed, years).single().birthYear)
+        assertEquals("2027-05-04", app.fastcal.data.Birthday.next(LocalDate.parse("1990-05-04"), today).toString())
+        assertEquals("2026-12-13", app.fastcal.data.Birthday.next(LocalDate.parse("1990-12-13"), today).toString())
+    }
 }

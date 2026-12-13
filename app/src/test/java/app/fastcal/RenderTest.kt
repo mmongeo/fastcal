@@ -130,7 +130,7 @@ class RenderTest {
         var saved: app.fastcal.data.Draft? = null
         var closed: LocalDate? = null
         var fail = true
-        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(repo.state.value, app.fastcal.ui.newDraft(today.plusDays(2).atTime(9, 0)), null, {
+        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(repo.state.value, app.fastcal.ui.newDraft(today.plusDays(2).atTime(9, 0)), null, onSave = {
             if (fail) throw java.io.IOException("offline")
             saved = it
         }) { closed = it } } }
@@ -156,8 +156,10 @@ class RenderTest {
         compose.onNodeWithContentDescription("Cancel").performClick()
         compose.onNodeWithText("January 2027").assertExists()
         compose.onNodeWithText("Monday, January 11, 2027").assertExists()
-        compose.onNodeWithContentDescription("Add event").performClick()
-        compose.onNodeWithText("New event").assertExists()
+        compose.onNodeWithContentDescription("Add event or birthday").performClick()
+        compose.onNodeWithText("Birthday").performClick()
+        compose.onNodeWithText("New birthday").assertExists()
+        compose.onNodeWithText("January 11").assertExists()
     }
 
     @Test fun fullMonthThenBusyDay() {
@@ -186,11 +188,36 @@ class RenderTest {
             uid = "x", title = "Class", repeat = app.fastcal.data.Repeat(app.fastcal.data.Repeat.Kind.WEEKLY, today.plusDays(60)), reminders = listOf(10, 1440))
         val edit = Repo.Edit(app.fastcal.data.Resource("h", ""), 0, app.fastcal.data.Scope.ALL, draft, ofSeries = true, hasGuests = true)
         var saved: app.fastcal.data.Draft? = null
-        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(repo.state.value, draft, edit, { saved = it }) {} } }
+        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(repo.state.value, draft, edit, onSave = { saved = it }) {} } }
         compose.waitForIdle()
         save(compose.activity.window.decorView, "app-edit")
         compose.onNodeWithText("Save").performClick()
         compose.waitForIdle()
         org.junit.Assert.assertEquals(draft, saved) // nothing changes by itself
+    }
+
+    @Test fun addBirthday() {
+        val day = LocalDate.now().plusDays(3)
+        var saved: app.fastcal.data.Draft? = null
+        app.fastcal.reminders.Reminders.setEnabled(context, false) // already decided, so it isn't offered
+        compose.setContent { AppTheme { app.fastcal.ui.EventEditor(
+            repo.state.value, app.fastcal.ui.newDraft(day.atTime(9, 0)), null, startAsBirthday = true, onSave = { saved = it }) {} } }
+        compose.onNodeWithText("Name").performTextInput("Ana")
+        compose.waitForIdle()
+        save(compose.activity.window.decorView, "app-birthday")
+        compose.onNodeWithText("Include birth year").performClick()
+        compose.onNodeWithText("Save").assertIsNotEnabled() // nobody is born in the future
+        compose.onNodeWithText("Include birth year").performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals("Ana's birthday", saved!!.title)
+        assertTrue(saved!!.allDay && saved!!.birthday && saved!!.birthYear == null)
+    }
+
+    @Test fun plusMenu() {
+        compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, null, {}) } }
+        compose.onNodeWithContentDescription("Add event or birthday").performClick()
+        compose.onNodeWithText("Event").performClick()
+        compose.onNodeWithText("New event").assertExists()
     }
 }

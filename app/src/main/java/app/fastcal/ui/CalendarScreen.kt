@@ -118,6 +118,8 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
     /** The month fills the screen until a day is opened; then that day's hours take the lower part. */
     var dayOpen by rememberSaveable { mutableStateOf(request != null) }
     var adding by rememberSaveable { mutableStateOf<LocalDateTime?>(null) }
+    var addBirthday by rememberSaveable { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Repo.Edit?>(null) }
     var detail by remember { mutableStateOf<Occurrence?>(null) }
 
@@ -137,6 +139,7 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
             dayOpen = true
             edit = null
             detail = null
+            addBirthday = false
             adding = if (it.create) defaultStart(it.day, LocalDateTime.now()) else null
             // Launched separately: while the form is open the pager isn't laid out, and this waits for it.
             scope.launch { pager.scrollToPage(page(it.day)) }
@@ -156,7 +159,7 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
         scope.launch { pager.scrollToPage(page(day)) }
     }
     adding?.let { at ->
-        EventEditor(state, newDraft(at), null, onSave = { repo.create(it) }) { savedDay ->
+        EventEditor(state, newDraft(at), null, startAsBirthday = addBirthday, onSave = { repo.create(it) }) { savedDay ->
             adding = null
             if (savedDay != null) show(savedDay)
         }
@@ -172,7 +175,26 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
     }
     BackHandler(dayOpen) { dayOpen = false }
     Scaffold(floatingActionButton = {
-        FloatingActionButton({ adding = defaultStart(selected, LocalDateTime.now()) }) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_event)) }
+        fun add(birthday: Boolean) {
+            addMenu = false
+            addBirthday = birthday
+            adding = defaultStart(selected, LocalDateTime.now())
+        }
+        Box {
+            FloatingActionButton({ addMenu = true }) {
+                Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_event_or_birthday))
+            }
+            DropdownMenu(addMenu, { addMenu = false }) {
+                DropdownMenuItem(
+                    { Text(stringResource(R.string.event)) }, { add(false) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_today), null) },
+                )
+                DropdownMenuItem(
+                    { Text(stringResource(R.string.birthday)) }, { add(true) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_cake), null) },
+                )
+            }
+        }
     }, topBar = {
         TopAppBar(
             title = {
@@ -216,7 +238,7 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
             if (dayOpen) {
                 HorizontalDivider(Modifier.padding(top = 4.dp))
                 val events by occurrences(repo, state, selected..selected)
-                DayTimeline(selected, events.orEmpty(), { adding = it }, { detail = it }, Modifier.weight(1f))
+                DayTimeline(selected, events.orEmpty(), { addBirthday = false; adding = it }, { detail = it }, Modifier.weight(1f))
             }
         }
     }
@@ -420,6 +442,9 @@ private fun EventDetail(repo: Repo, event: Occurrence, locale: Locale, onEdit: (
                         else -> "${start.format(date)}, ${start.format(time)} –\n${end.format(date)}, ${end.format(time)}"
                     },
                 )
+                event.event.birthYear?.let { event.firstDay.year - it }?.takeIf { it > 0 }?.let {
+                    Text("Turns $it", style = MaterialTheme.typography.titleMedium)
+                }
                 if (event.event.repeats) Text("Repeats", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 event.event.reminders.sorted().takeIf { it.isNotEmpty() }?.let { list ->
                     Text(

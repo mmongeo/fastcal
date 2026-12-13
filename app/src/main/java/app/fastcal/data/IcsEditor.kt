@@ -30,6 +30,8 @@ class IcsEditor(private val zone: ZoneId, private val now: Instant = Instant.now
         cal.children += event
         writeTexts(event, null, draft)
         if (draft.allDay) event.props += "TRANSP:TRANSPARENT"
+        if (draft.birthday) event.props += "CATEGORIES:Birthday"
+        draft.birthYear?.let { event.props += "$BIRTH_YEAR:$it" }
         writeTimes(cal, event, draft, zone)
         writeRule(event, draft)
         writeReminders(event, emptyList(), draft.reminders)
@@ -87,6 +89,7 @@ class IcsEditor(private val zone: ZoneId, private val now: Instant = Instant.now
         if (old.reminders != new.reminders) writeReminders(node, old.reminders, new.reminders)
 
         if (scope == Scope.ALL) {
+            if (moved && node.get(BIRTH_YEAR) != null) node.set(BIRTH_YEAR, "$BIRTH_YEAR:${new.start.year}")
             if (new.repeat.kind == Repeat.Kind.NONE) {
                 node.remove("RRULE", "RDATE", "EXDATE", "EXRULE")
                 if (file.repeats) file.nodes.filterIndexed { n, _ -> n != i }.forEach { file.cal.children -= it }
@@ -264,6 +267,8 @@ class IcsEditor(private val zone: ZoneId, private val now: Instant = Instant.now
     }
 
     companion object {
+        /** Our own property, so the age can be shown. Other software ignores it. */
+        const val BIRTH_YEAR = "X-FASTCAL-BIRTH-YEAR"
         private val TRIGGER = Regex("([+-]?)P(?:(\\d+)W)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?")
 
         /** Minutes before the start for an on-screen reminder set relative to it, otherwise null. */
