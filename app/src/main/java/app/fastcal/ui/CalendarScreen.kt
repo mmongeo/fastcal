@@ -209,7 +209,20 @@ fun CalendarScreen(repo: Repo, state: State, request: Request?, onRequestDone: (
                 }
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
                 val remind = rememberReminderSwitch()
+                val context = LocalContext.current
                 DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Open in Fastmail") }, {
+                        menu = false
+                        Fastmail.open(context, if (dayOpen) selected else shown.atDay(1), month = !dayOpen)
+                    })
+                    if (Fastmail.installed(context)) {
+                        var fromWidget by remember { mutableStateOf(Fastmail.fromWidget(context)) }
+                        DropdownMenuItem(
+                            { Text("Widget opens Fastmail") },
+                            { fromWidget = !fromWidget; Fastmail.setFromWidget(context, fromWidget) },
+                            trailingIcon = { Checkbox(fromWidget, null) },
+                        )
+                    }
                     DropdownMenuItem(
                         { Text("Reminders on this phone") }, { remind.toggle(!remind.on) },
                         trailingIcon = { Checkbox(remind.on, null) },

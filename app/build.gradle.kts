@@ -54,6 +54,7 @@ dependencies {
     implementation("net.sf.biweekly:biweekly:0.6.8") {
         exclude(group = "com.fasterxml.jackson.core") // only needed for jCal
     }
+    testImplementation("androidx.work:work-testing:2.10.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("androidx.test:core:1.7.0")

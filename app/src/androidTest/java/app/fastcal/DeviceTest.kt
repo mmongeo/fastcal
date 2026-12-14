@@ -176,14 +176,26 @@ class DeviceTest {
         File(context.packageCodePath).copyTo(file, overwrite = true)
         app.fastcal.update.Updater(context).install(context, file)
         val end = System.currentTimeMillis() + 180_000
-        while (inst.uiAutomation.rootInActiveWindow?.packageName?.contains("packageinstaller") != true) {
+        while (inst.uiAutomation?.rootInActiveWindow?.packageName?.contains("packageinstaller") != true) {
             assertTrue("installer didn't open", System.currentTimeMillis() < end)
             Thread.sleep(1000)
         }
         fun texts(n: android.view.accessibility.AccessibilityNodeInfo?): List<String> =
             if (n == null) emptyList() else listOfNotNull(n.text?.toString()) + (0 until n.childCount).flatMap { texts(n.getChild(it)) }
         Thread.sleep(20_000)
-        android.util.Log.i("FastCal", "INSTALLER SAYS " + texts(inst.uiAutomation.rootInActiveWindow))
+        android.util.Log.i("FastCal", "INSTALLER SAYS " + texts(inst.uiAutomation?.rootInActiveWindow))
         inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+    }
+
+    /** Needs Fastmail's app, or a stand-in for it, on the device. */
+    @Test fun widgetTapOpensFastmail() {
+        org.junit.Assume.assumeTrue(app.fastcal.ui.Fastmail.installed(context))
+        context.startActivity(android.content.Intent(context, app.fastcal.ui.OpenActivity::class.java)
+            .setData(android.net.Uri.parse("fastcal://day/2026-12-24")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        val end = System.currentTimeMillis() + 180_000
+        while (inst.uiAutomation?.rootInActiveWindow?.packageName != "com.fastmail.app") {
+            assertTrue("Fastmail didn't open", System.currentTimeMillis() < end)
+            Thread.sleep(1000)
+        }
     }
 }
