@@ -43,8 +43,6 @@ Monday "Standup") and clicks through the real widget: `./gradlew connectedDebugA
 
 The app looks for new releases once a day (`update/Updater.kt`) and can download and install them.
 
-If Fastmail's app is installed, tapping a day on the widget opens it there (`ui/Fastmail.kt`). Turn that off in the menu.
-
 ## Release
 
 Commit your changes, then run `./release.sh 1.1 "What changed"`. It runs the tests, raises the version,

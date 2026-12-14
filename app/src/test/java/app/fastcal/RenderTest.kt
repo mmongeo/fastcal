@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
@@ -257,5 +258,12 @@ class RenderTest {
         compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, null, {}) } }
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Check for updates").assertExists()
+    }
+
+    @Test fun fastmailButton() {
+        compose.setContent { AppTheme { CalendarScreen(repo, repo.state.value, null, {}) } }
+        compose.onNodeWithText("Fastmail").assertIsDisplayed()
+        compose.waitForIdle()
+        save(compose.activity.window.decorView, "app-fastmail")
     }
 }

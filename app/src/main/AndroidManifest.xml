@@ -31,13 +31,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".ui.OpenActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.NoDisplay" />
-
         <receiver
             android:name=".widget.MonthWidget"
             android:exported="false"

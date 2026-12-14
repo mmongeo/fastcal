@@ -14,7 +14,6 @@ import app.fastcal.data.Repo
 import app.fastcal.data.State
 import app.fastcal.data.Window
 import app.fastcal.ui.MainActivity
-import app.fastcal.ui.OpenActivity
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -58,7 +57,7 @@ class MonthRenderer(private val context: Context, private val repo: Repo) {
             .replaceFirstChar { it.titlecase(locale) })
         // On another month the title leads back to today; otherwise it opens the app.
         val current = month == YearMonth.from(today)
-        setOnClickPendingIntent(R.id.title, if (current) openDay(today, "month") else MonthWidget.stepIntent(context, id, 0))
+        setOnClickPendingIntent(R.id.title, if (current) openDay(today) else MonthWidget.stepIntent(context, id, 0))
         val add = if (current) today else month.atDay(1)
         setViewVisibility(R.id.add, if (state.email == null) View.GONE else View.VISIBLE)
         setOnClickPendingIntent(R.id.add, openDay(add, "new"))
@@ -69,9 +68,9 @@ class MonthRenderer(private val context: Context, private val repo: Repo) {
         val stale = state.lastSync < System.currentTimeMillis() - STALE_MS
         val showWarning = state.email != null && (state.authFailed || (state.error != null && stale))
         setViewVisibility(R.id.warning, if (showWarning) View.VISIBLE else View.GONE)
-        setOnClickPendingIntent(R.id.warning, openApp())
+        setOnClickPendingIntent(R.id.warning, openDay(today))
         setViewVisibility(R.id.setup, if (state.email == null) View.VISIBLE else View.GONE)
-        setOnClickPendingIntent(R.id.setup, openApp())
+        setOnClickPendingIntent(R.id.setup, openDay(today))
 
         removeAllViews(R.id.weekdays)
         for (i in 0L..6L) {
@@ -157,16 +156,10 @@ class MonthRenderer(private val context: Context, private val repo: Repo) {
 
     private fun openDay(day: LocalDate, action: String = "day"): PendingIntent = PendingIntent.getActivity(
         context, 0,
-        // Adding is always done here; looking at a day may be done in Fastmail.
-        Intent(context, if (action == "new") MainActivity::class.java else OpenActivity::class.java).setAction(Intent.ACTION_VIEW)
+        Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
             .setData(Uri.parse("fastcal://$action/$day"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-
-    /** Our own app, for problems only it can fix. */
-    private fun openApp(): PendingIntent = PendingIntent.getActivity(
-        context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
     )
 
     private companion object {
